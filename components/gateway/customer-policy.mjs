@@ -216,12 +216,13 @@ const DOUYIN_COMMENT_KEYS=new Set(['enabled','perHour','emoji']);
 // Default provider endpoints only; custom executable and credential paths
 // remain an administrator-only setting.
 const VIDEO_BASES=new Set(['https://ark.cn-beijing.volces.com/api/v3','https://api.minimax.cn','https://api.openai.com/v1','http://127.0.0.1:4173']);
+export function isDefaultVideoBase(value){return typeof value==='string'&&VIDEO_BASES.has(value.replace(/\/$/,''));}
 function validateVideoSettings(v){
  if(!objectOnly(v))return false;
  for(const [k,x] of Object.entries(v)){
   if(['enabled','clearApiKey'].includes(k)){if(typeof x!=='boolean')return false;}
   else if(k==='provider'){if(!['volc','minimax','openai-compat','openmotion'].includes(x))return false;}
-  else if(k==='baseURL'){if(typeof x!=='string'||(x!==''&&!VIDEO_BASES.has(x.replace(/\/$/,''))))return false;}
+  else if(k==='baseURL'){if(typeof x!=='string'||(x!==''&&!isDefaultVideoBase(x)))return false;}
   else if(k==='apiKey'||k==='model'){if(typeof x!=='string'||x.length>400||/[\x00-\x1f]/.test(x))return false;}
   else if(k==='durationSec'){if(!Number.isInteger(x)||x<4||x>15)return false;}
   else if(k==='perDay'){if(!Number.isInteger(x)||x<0||x>5)return false;}
@@ -445,7 +446,14 @@ export function validateBody(endpoint,value,hasBody,options={}){
   case '/channels/douyin-config': {
    if(!hasBody)return {ok:false,reason:'empty-douyin-config'};
    const error=validateDouyinConfig(value,{allowCustomBrowser:false});
-   return error?{ok:false,reason:error}:{ok:true,value};
+   if(error)return {ok:false,reason:error};
+   // Native UI echoes blank redacted baseURL on every save. Do not erase an
+   // existing host-configured provider address as a side effect.
+   if(value.video?.baseURL===''){
+    const {baseURL,...video}=value.video;
+    return {ok:true,value:{...value,video}};
+   }
+   return {ok:true,value};
   }
   case '/channels/qq-config':
   case '/channels/bili-config': {
