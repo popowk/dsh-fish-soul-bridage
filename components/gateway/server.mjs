@@ -143,10 +143,11 @@ function boundedTimeout(name,defaultMs,minMs,maxMs){
  return Number.isFinite(n)&&n>=minMs&&n<=maxMs?Math.trunc(n):defaultMs;
 }
 function upstreamTimeout(endpoint){
- if(endpoint==='/stickers/backfill'||endpoint==='/inspector/dream')return boundedTimeout('FS_AI_MAINTENANCE_TIMEOUT_MS',240000,30000,300000);
+ if(['/stickers/backfill','/inspector/dream','/life/regenerate'].includes(endpoint))return boundedTimeout('FS_AI_MAINTENANCE_TIMEOUT_MS',240000,30000,300000);
  if(endpoint==='/voice/test')return boundedTimeout('FS_TTS_TEST_TIMEOUT_MS',320000,65000,320000);
  if(endpoint==='/douyin/browser/start')return boundedTimeout('FS_DOUYIN_START_TIMEOUT_MS',120000,30000,180000);
  if(['/douyin/post-now','/douyin/comments-now'].includes(endpoint))return 180000;
+ if(['/douyin/cli/status','/douyin/cli/login/begin','/douyin/cli/login/complete'].includes(endpoint))return 60000;
  if(['/douyin/screenshot','/douyin/self-check','/douyin/browser/rescan'].includes(endpoint))return 60000;
  if(['/channels/douyin-config','/channels/qq-config','/channels/bili-config','/bili/qr/start','/bili/qr/poll','/bili/cookie','/bili/logout'].includes(endpoint))return 15000;
  return 30000;
