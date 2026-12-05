@@ -10,7 +10,7 @@ import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
 import {randomBytes,timingSafeEqual,createHmac} from 'node:crypto';
-import {allowedEndpoint,validateBody,validateQuery,consumeQuota,CUSTOMER_POST,CUSTOMER_GET} from './customer-policy.mjs';
+import {allowedEndpoint,validateBody,validateQuery,consumeQuota,CUSTOMER_POST,CUSTOMER_GET,isDefaultVideoBase} from './customer-policy.mjs';
 import {ensureNativeApproval,verifiedSnapshotByHash} from './native-approval.mjs';
 import {scrubResponse} from './response-scrub.mjs';
 import {checkFallback} from './update-fallback.mjs';
@@ -239,7 +239,12 @@ async function bridgePlugin(req,res,path,u){
   if(endpoint==='/update/state' && json?.latest==null && json?.error && updateCache && updateCache.at>Date.now()-10*60_000 && updateCache.version===(await getManifest(pluginDir)).version){
     json={...json,...updateCache.value,autoCheck:json.autoCheck!==false};
   }
-  result=Buffer.from(JSON.stringify(scrubResponse(json)));
+  const safe=scrubResponse(json);
+  // Known non-secret default video endpoints can be shown without permitting
+  // arbitrary upstream URLs or exposing credentials.
+  if(endpoint==='/channels/state'&&isDefaultVideoBase(json?.douyin?.video?.baseURL)&&safe?.douyin?.video)
+   safe.douyin.video.baseURL=json.douyin.video.baseURL;
+  result=Buffer.from(JSON.stringify(safe));
  }
  const ok=replyStatus<400&&(json?json.ok!==false:true);
  let category=ok?'success':'plugin-or-provider-error';
