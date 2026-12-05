@@ -4,7 +4,7 @@
  'use strict';
  const MODULE='dsh-fish-soul';
  const chunks=Object.create(null), pending=Object.create(null), factories=Object.create(null);
- const allowedChunks=new Set(['client.soul.js','client.models.js','client.persona.js','client.douyin.js','client.behavior.js']);
+ const allowedChunks=new Set(['client.soul.js','client.models.js','client.persona.js','client.douyin.js','client.behavior.js','client.diag.js','client.scheduled-tasks.js']);
  let discovery=null;
  async function loadNativeManifest(){
   discovery??=fetch(new URL('__bridge/version',document.baseURI),{cache:'no-store'}).then(r=>{if(!r.ok)throw Error('native manifest unavailable');return r.json();}).then(v=>{
