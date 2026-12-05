@@ -1,5 +1,5 @@
 /**
- * V6.9.29 per-VM customer policy (fish-soul 0.15.55).
+ * V6.9.29 per-VM customer policy (fish-soul 0.19.35).
  * Enable the upstream fish-soul business workflows, including destructive
  * actions. Explicitly prevent operations that can execute system commands,
  * select arbitrary local workspaces, fetch arbitrary network targets, or
@@ -25,25 +25,29 @@ export const CUSTOMER_POST = new Set([...ALLOW.POST].filter(x=>!BLOCKED_CUSTOMER
 const SOCIAL_CONFIG=new Set(['/channels/qq-config','/channels/bili-config']);
 const BILI_AUTH=new Set(['/bili/qr/start','/bili/qr/poll','/bili/cookie','/bili/logout']);
 const DOUYIN_BROWSER = new Set(['/douyin/browser/start','/douyin/browser/close','/douyin/screenshot','/douyin/click','/douyin/self-check']);
+const DOUYIN_CLI = new Set(['/douyin/cli/status','/douyin/cli/login/begin','/douyin/cli/login/complete','/douyin/video-now']);
 const DOUYIN_IDENTITY = new Set(['/douyin/uin-candidates','/douyin/uin-confirm','/douyin/uin-dismiss']);
 export function allowedEndpoint(method,endpoint,options={}){
  if(endpoint==='/models/config'&&options.modelConfig===false)return false;
  if((endpoint==='/channels/douyin-config'||DOUYIN_IDENTITY.has(endpoint))&&options.douyinConfig===false)return false;
  if(SOCIAL_CONFIG.has(endpoint)&&options.socialConfig===false)return false;
  if(BILI_AUTH.has(endpoint)&&options.biliAuth===false)return false;
- if(DOUYIN_BROWSER.has(endpoint)&&options.douyinBrowser===false)return false;
+ if((DOUYIN_BROWSER.has(endpoint)||DOUYIN_CLI.has(endpoint))&&options.douyinBrowser===false)return false;
+ if(DOUYIN_CLI.has(endpoint)&&options.douyinConfig===false)return false;
  if(method==='GET')return CUSTOMER_GET.has(endpoint);
  return method==='POST'&&CUSTOMER_POST.has(endpoint);
 }
 
 const QMAP = Object.freeze({
- '/inspector/person':new Set(['id','personId','platform','qq']),
- '/storage/search':new Set(['q','query','page','limit','offset','status','type','source','personId']),
- '/memory/weekly/sources':new Set(['id','weekId']),
- '/chat-archive/list':new Set(['sessionId','page','limit','offset']),
+ '/inspector/person':new Set(['id','personId','platform','qq','ownerId']),
+ '/storage/search':new Set(['q','query','page','limit','offset','status','type','source','personId','before']),
+ '/memory/weekly/sources':new Set(['id','weekId','summaryId']),
+ '/chat-archive/list':new Set(['sessionId','page','limit','offset','channel','before']),
  '/export/memories':new Set(['format','personId','type']),
  '/activity':new Set(['limit','offset','page']),
- '/inspector/overview':new Set(['limit','offset','page','personId','query','q','status','source','type']),
+ '/inspector/overview':new Set(['limit','offset','page','personId','ownerId','query','q','status','source','type','visibility','kind','from','to']),
+ '/bili/seen':new Set(['before','limit']),
+ '/bili/social-log':new Set(['before','limit']),
  '/inspector/importance-lock':new Set(['id']),
  '/inspector/self-outdated':new Set(['offset'])
 });
@@ -94,6 +98,8 @@ export function validateQuery(endpoint,raw){
  for(const [key,value] of q){
   if(!allowed.has(key)||seen.has(key))return {ok:false,reason:'query-field'};
   seen.add(key);
+  if(['before','summaryId'].includes(key)&&(!/^\d{1,16}$/.test(value)||!Number.isSafeInteger(Number(value))||Number(value)<1))return {ok:false,reason:'query-cursor'};
+  if(['/bili/seen','/bili/social-log'].includes(endpoint)&&key==='limit'&&(!/^\d{1,2}$/.test(value)||Number(value)<1||Number(value)>50))return {ok:false,reason:'query-limit'};
   if(value.length>300||/[\\\x00-\x1f]/.test(value)||/\/{2}|\.{2}|(?:file|javascript|data):/i.test(value))return {ok:false,reason:'query-value'};
  }
  return {ok:true};
@@ -164,7 +170,7 @@ function validateModelSettings(value){
 // The generic JSON scanner intentionally rejects URLs and API keys; voice
 // configuration needs a dedicated, exact schema instead of broad permission.
 const VOICE_CONFIG_FIELDS = new Set([
- 'enabled','sttProvider','baseURL','sttBaseURL','ttsBaseURL','sttModel','ttsModel',
+ 'enabled','saveIncoming','desktopTts','sttProvider','baseURL','sttBaseURL','ttsBaseURL','sttModel','ttsModel',
  'ttsVoice','volcAppId','volcCluster','volcResourceId','volcEndpoint',
  'ttsProvider','apiKey','sttApiKey','ttsApiKey','speak','maxChars',
  'ttsPerDay','sttPerDay','timeoutSec'
@@ -178,7 +184,7 @@ export function validateVoiceConfig(value) {
  if(!value || typeof value!=='object'||Array.isArray(value)||Object.keys(value).length===0)return 'voice-empty';
  for(const [key,v] of Object.entries(value)){
   if(!VOICE_CONFIG_FIELDS.has(key))return 'voice-field';
-  if(key==='enabled'){if(typeof v!=='boolean')return 'voice-enabled';continue;}
+  if(['enabled','saveIncoming','desktopTts'].includes(key)){if(typeof v!=='boolean')return 'voice-enabled';continue;}
   if(Object.hasOwn(VOICE_COUNT_RANGES,key)){
    const [min,max]=VOICE_COUNT_RANGES[key];
    if(!Number.isSafeInteger(v)||v<min||v>max)return 'voice-number';continue;
@@ -202,11 +208,37 @@ export function validateVoiceConfig(value) {
 // Explicit schema mirrored from upstream lib/routes-douyin.js (the config
 // handler, not the active posting endpoints). A constrained allow-list is used
 // because the regular generic write scanner is deliberately too broad.
-const DOUYIN_TOP=new Set(['enabled','autoReply','masterName','masterUid','shareCard','replyWindowMinutes','allowList','replyAll','links','groups','groupReply','callNames','browser','window','browse','post','comments']);
+const DOUYIN_TOP=new Set(['enabled','autoReply','masterName','masterUid','shareCard','replyWindowMinutes','allowList','replyAll','links','groups','groupReply','callNames','browser','window','browse','post','comments','video','cli']);
 const DOUYIN_BROWSER_KEYS=new Set(['kind','customPath']);
 const DOUYIN_BROWSE_KEYS=new Set(['enabled','perDay','videosPerSession','like','likeApi','collect','frames','framesPerDay','share','shareInDm','mode']);
 const DOUYIN_POST_KEYS=new Set(['enabled','perDay']);
 const DOUYIN_COMMENT_KEYS=new Set(['enabled','perHour','emoji']);
+// Default provider endpoints only; custom executable and credential paths
+// remain an administrator-only setting.
+const VIDEO_BASES=new Set(['https://ark.cn-beijing.volces.com/api/v3','https://api.minimax.cn','https://api.openai.com/v1','http://127.0.0.1:4173']);
+function validateVideoSettings(v){
+ if(!objectOnly(v))return false;
+ for(const [k,x] of Object.entries(v)){
+  if(['enabled','clearApiKey'].includes(k)){if(typeof x!=='boolean')return false;}
+  else if(k==='provider'){if(!['volc','minimax','openai-compat','openmotion'].includes(x))return false;}
+  else if(k==='baseURL'){if(typeof x!=='string'||(x!==''&&!VIDEO_BASES.has(x.replace(/\/$/,''))))return false;}
+  else if(k==='apiKey'||k==='model'){if(typeof x!=='string'||x.length>400||/[\x00-\x1f]/.test(x))return false;}
+  else if(k==='durationSec'){if(!Number.isInteger(x)||x<4||x>15)return false;}
+  else if(k==='perDay'){if(!Number.isInteger(x)||x<0||x>5)return false;}
+  else if(k==='aspectRatio'){if(!['9:16','16:9','1:1'].includes(x))return false;}
+  else if(k==='resolution'){if(!['480P','768P','2K'].includes(x))return false;}
+  else return false;
+ }
+ return true;
+}
+function validateCliSettings(v){
+ if(!objectOnly(v))return false;
+ return Object.entries(v).every(([k,x])=>
+  k==='socialBackend'?['browser','hybrid'].includes(x):
+  k==='browseText'?typeof x==='boolean':
+  k==='binaryPath'?x==='douyin-open-cli':
+  k==='authDir'?x==='':false);
+}
 function validateDouyinConfig(value,{allowCustomBrowser=false}={}){
  const nested=(v,allow)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>allow.has(k));
  if(!nested(value,DOUYIN_TOP)||Object.keys(value).length===0)return 'douyin-fields';
@@ -244,6 +276,8 @@ function validateDouyinConfig(value,{allowCustomBrowser=false}={}){
    }
   }
  }
+ if(Object.hasOwn(value,'video')&&!validateVideoSettings(value.video))return 'douyin-video-fields';
+ if(Object.hasOwn(value,'cli')&&!validateCliSettings(value.cli))return 'douyin-cli-fields';
  const flags=[['browse',DOUYIN_BROWSE_KEYS,{perDay:[0,12],videosPerSession:[1,6],framesPerDay:[0,20]}],['post',DOUYIN_POST_KEYS,{perDay:[0,5]}],['comments',DOUYIN_COMMENT_KEYS,{perHour:[0,30]}]];
  for(const [key,keys,numbers] of flags){
   if(!Object.hasOwn(value,key))continue;
@@ -356,11 +390,58 @@ function validateBiliLogin(endpoint,value){
 }
 const objectOnly=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 function exactKeys(value,names){return objectOnly(value)&&Object.keys(value).length===names.length&&names.every(x=>Object.hasOwn(value,x));}
+// Security prompt overrides are not available through customer gateway.
+const EDITABLE_PROMPTS=new Set(['lived','stickerCollect','webAvailable','webUnavailable','diary']);
+function validTask(endpoint,v){
+ const id=()=>Number.isSafeInteger(v.id)&&v.id>0;
+ if(endpoint==='/scheduled-tasks/delete')return exactKeys(v,['id'])&&id();
+ if(endpoint==='/scheduled-tasks/toggle')return exactKeys(v,['id','enabled'])&&id()&&typeof v.enabled==='boolean';
+ const create=endpoint==='/scheduled-tasks/create';
+ if(create){if(!['name','prompt','recurrence','target'].every(k=>Object.hasOwn(v,k))||Object.hasOwn(v,'id'))return false;}
+ else if(!id()||Object.keys(v).length<2)return false;
+ for(const [k,x] of Object.entries(v)){
+  if(k==='id'){if(!id())return false;}
+  else if(k==='name'||k==='prompt'){if(typeof x!=='string'||!x.trim()||x.length>(k==='name'?40:500)||x.includes('\0'))return false;}
+  else if(k==='recurrence'){if(!['once','interval','daily'].includes(x))return false;}
+  else if(k==='target'){if(typeof x!=='string'||!/^(?:private|group|bili|douyin|douyin-group):[\w:@.-]{1,120}$/.test(x))return false;}
+  else if(k==='at'){if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(x))return false;}
+  else if(k==='dailyHhmm'){if(typeof x!=='string'||!/^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(x))return false;}
+  else if(k==='intervalMinutes'){if(!Number.isInteger(x)||x<1||x>43200)return false;}
+  else if(k==='enabled'){if(typeof x!=='boolean')return false;}
+  else return false;
+ }
+ return true;
+}
 export function validateBody(endpoint,value,hasBody,options={}){
  if(!hasBody)value={};
  if(!objectOnly(value))return {ok:false,reason:'body-must-be-object'};
  const empty=Object.keys(value).length===0;
  switch(endpoint){
+  case '/scheduled-tasks/create':
+  case '/scheduled-tasks/update':
+  case '/scheduled-tasks/toggle':
+  case '/scheduled-tasks/delete':
+   return validTask(endpoint,value)?{ok:true,value}:{ok:false,reason:'scheduled-task-fields'};
+  case '/prompts/save':
+  case '/prompts/reset': {
+   const ok=EDITABLE_PROMPTS.has(value.key)&&(endpoint==='/prompts/reset'
+    ?exactKeys(value,['key'])
+    :exactKeys(value,['key','text'])&&typeof value.text==='string'&&Buffer.byteLength(value.text,'utf8')<=120000&&!value.text.includes('\0'));
+   return ok?{ok:true,value}:{ok:false,reason:'prompt-fields'};
+  }
+  case '/life/regenerate':
+   return (empty||(exactKeys(value,['date'])&&typeof value.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value.date)))?{ok:true,value}:{ok:false,reason:'life-date'};
+  case '/relay/config':
+   return exactKeys(value,['enabled','allowList','perDay'])&&typeof value.enabled==='boolean'&&Array.isArray(value.allowList)&&value.allowList.length<=120&&value.allowList.every(x=>typeof x==='string'&&/^(qq|bili|douyin):\d{1,22}$/.test(x))&&Number.isInteger(value.perDay)&&value.perDay>=1&&value.perDay<=50?{ok:true,value}:{ok:false,reason:'relay-fields'};
+  case '/sessions/reset':
+   return exactKeys(value,['channelId'])&&typeof value.channelId==='string'&&/^(private|group|bili|douyin|douyin-group):[\w:@.-]{1,120}$/.test(value.channelId)?{ok:true,value}:{ok:false,reason:'session-channel'};
+  case '/douyin/cli/status':
+  case '/douyin/cli/login/begin':
+   return (empty||(exactKeys(value,['force'])&&typeof value.force==='boolean'))?{ok:true,value}:{ok:false,reason:'cli-fields'};
+  case '/douyin/cli/login/complete':
+  case '/douyin/video-now':
+  case '/voice/clear-incoming':
+   return empty?{ok:true,value:{}}:{ok:false,reason:'extra-fields'};
   case '/channels/douyin-config': {
    if(!hasBody)return {ok:false,reason:'empty-douyin-config'};
    const error=validateDouyinConfig(value,{allowCustomBrowser:false});
@@ -454,7 +535,9 @@ export function validateBody(endpoint,value,hasBody,options={}){
 const WINDOWS=new Map();
 export function consumeQuota(method,endpoint,now=Date.now()){
  const category=method==='GET'?'read':
-  ['/stickers/backfill','/inspector/dream'].includes(endpoint)?'expensive':
+  ['/stickers/backfill','/inspector/dream','/life/regenerate','/douyin/video-now'].includes(endpoint)?'expensive':
+  endpoint==='/douyin/cli/login/begin'?'qr-start':
+  endpoint==='/douyin/cli/login/complete'?'qr-poll':
   endpoint==='/voice/test'?'tts':
   endpoint==='/update/check'?'update':
   endpoint==='/douyin/screenshot'?'screenshots':
