@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.5
+
+- Adapt gateway to upstream dsh-fish-soul v0.19.35 (2026-12-05).
+- Validate new Douyin video and default CLI settings, login/status and video requests; reject custom executable and credential paths.
+- Support voice file settings, Bilibili pagination, memory filters, scheduled tasks, session reset, relay, life regeneration and non-security prompt editing.
+- Retain privileged-route restrictions, preserve SnowLuma 2.4.2, Ayu and Start.cmd, exclude DSH installers.
+- Simplify README.
+
+
 ## 1.1.4
 
 - Adapt exact customer routes for dsh-fish-soul v0.16.4: Douyin candidate identity list/confirm/dismiss, archived self-memory pagination, sticker tagging/embedding backfill, and per-person memory consolidation.
