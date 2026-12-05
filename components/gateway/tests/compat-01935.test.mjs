@@ -5,6 +5,8 @@ const post=(route,body)=>validateBody(route,body,true).ok;
 test('0.19.35 native Douyin panel full save and CLI paths',()=>{
  const body={masterName:'鱼',masterUid:'7702399256389125169',allowList:[],groups:[],callNames:[],browser:{kind:'edge',customPath:''},browse:{perDay:3,videosPerSession:3,mode:'http'},post:{perDay:1},video:{provider:'volc',baseURL:'https://ark.cn-beijing.volces.com/api/v3',model:'test',durationSec:5,aspectRatio:'9:16',resolution:'768P',perDay:1},comments:{perHour:4},cli:{socialBackend:'browser',binaryPath:'douyin-open-cli',authDir:'',browseText:false}};
  assert.equal(post('/channels/douyin-config',body),true);
+ const preserved=validateBody('/channels/douyin-config',{video:{provider:'volc',baseURL:''}},true);
+ assert.deepEqual(preserved,{ok:true,value:{video:{provider:'volc'}}});
  for(const bad of [{cli:{binaryPath:'C:\\evil.exe'}},{cli:{authDir:'C:\\private'}},{video:{baseURL:'http://127.0.0.1:18767'}},{video:{provider:'evil'}},{video:{cmd:'bad'}}])assert.equal(post('/channels/douyin-config',bad),false);
  assert.equal(post('/douyin/cli/login/begin',{force:true}),true);
  assert.equal(post('/douyin/cli/login/begin',{binaryPath:'evil.exe'}),false);
